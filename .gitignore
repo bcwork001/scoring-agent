@@ -1,6 +1,7 @@
 # Python-generated files
 __pycache__/
 *.py[oc]
+.pytest_cache/
 build/
 dist/
 wheels/
@@ -8,6 +9,14 @@ wheels/
 
 # Virtual environments
 .venv
+.env
+
+# downloaded data and local ingestion state
+/data/raw/
+/data/state/
 
 # example data
 /example-data
+
+# docs
+/docs
