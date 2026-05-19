@@ -13,6 +13,7 @@ wheels/
 
 # downloaded data and local ingestion state
 /data/raw/
+/data/processed/
 /data/state/
 
 # example data
@@ -20,3 +21,7 @@ wheels/
 
 # docs
 /docs
+
+# Others
+.tmp
+

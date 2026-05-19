@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "model_version": "consequence-pattern-risk-v1",
+  "friendly_model_name": "Consequence Pattern Model",
+  "risk_name": "Consequence Surprise Risk",
+  "score_mapping": {
+    "low_max": 33.0,
+    "high_min": 66.0
+  }
+}

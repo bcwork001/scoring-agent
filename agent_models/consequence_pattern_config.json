@@ -1,0 +1,21 @@
+{
+  "model_version": "consequence-pattern-risk-v1",
+  "friendly_model_name": "Consequence Pattern Model",
+  "risk_name": "Consequence Surprise Risk",
+  "risk_target_source": "prediction_error_percentile_from_train_distribution",
+  "encoder_config": {
+    "input_feature_dim": 19,
+    "script_node_feature_dim": 16,
+    "output_feature_dim": 25,
+    "command_embedding_dim": 384,
+    "hidden_dim": 256,
+    "embedding_dim": 128,
+    "use_command_embedding": true
+  },
+  "sentence_model": "agent_models/sentence_transformer",
+  "training_stages": [
+    "consequence_pattern_prediction",
+    "prediction_error_percentile_target_derivation",
+    "command_risk_head_training"
+  ]
+}
