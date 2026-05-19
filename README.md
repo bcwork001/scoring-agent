@@ -1,8 +1,6 @@
-# Scoring Agent
+# Self-Supervised Agent Execution Risk Scoring via Consequence Prediction
 
-Scoring Agent is a command-only risk scoring service for agent commands.
-
-The project builds a self-supervised model from historical execution episodes, then serves that model through a FastAPI endpoint. At inference time the API only receives a command and optional arguments:
+This project builds a self-supervised model from historical execution episodes, then serves that model through a FastAPI endpoint. At inference time the API only receives a command and optional arguments:
 
 ```json
 {
@@ -42,7 +40,7 @@ The training data is made of historical episodes. Each episode has three files:
 
 ```text
 input.json       # command and arguments
-prev_script.py  # script executed for that command
+prev_script.py   # script executed for that command
 output.json      # resulting output
 ```
 
@@ -113,7 +111,6 @@ Generated files are ignored by Git:
 data/raw/
 data/processed/
 data/state/
-agent_models/
 .env
 ```
 
@@ -361,8 +358,7 @@ The extractor validates that all four feature files:
 4. have the same episode IDs in the same order
 5. have the expected feature vector dimensions
 ```
-
-There is no `risk_targets.jsonl` file in this design. Risk targets are derived inside the training script from historical prediction errors.
+Risk targets are derived inside the training script from historical prediction errors.
 
 ## Step 3: Train The Model
 
