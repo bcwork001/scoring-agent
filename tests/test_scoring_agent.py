@@ -85,3 +85,25 @@ def test_fastapi_score_contract_with_mocked_scorer(monkeypatch):
         "model_version": "consequence-pattern-risk-v1",
     }
     assert client.post("/score", json={"args": []}).status_code == 422
+
+
+def test_fastapi_uses_model_dir_from_env_when_not_explicit(monkeypatch, tmp_path):
+    pytest.importorskip("fastapi")
+    from scoring_agent import api
+
+    captured = {}
+
+    class FakeScorer:
+        def score(self, cmd, args=None):
+            return CommandRiskResult(risk_score=1.0, risk_level="low", reasons=[])
+
+    def fake_from_model_dir(cls, model_dir):
+        captured["model_dir"] = model_dir
+        return FakeScorer()
+
+    monkeypatch.setenv("SCORING_AGENT_MODEL_DIR", str(tmp_path / "current"))
+    monkeypatch.setattr(api.CommandRiskScorer, "from_model_dir", classmethod(fake_from_model_dir))
+
+    api.create_app()
+
+    assert captured["model_dir"] == str(tmp_path / "current")

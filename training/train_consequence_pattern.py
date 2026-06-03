@@ -463,6 +463,7 @@ def _write_artifacts(
                     "consequence_pattern_config.json",
                     "risk_calibration.json",
                     "artifact_manifest.json",
+                    "metrics.json",
                     "README.md",
                 ],
                 "split_counts": {"train": train_count, "val": val_count, "test": test_count},
@@ -481,6 +482,13 @@ def _write_artifacts(
         "- `consequence_pattern_config.json`\n"
         "- `risk_calibration.json`\n"
         "- `artifact_manifest.json`\n",
+        encoding="utf-8",
+    )
+
+
+def _write_metrics(checkpoint_dir: Path, metrics_payload: dict[str, Any]) -> None:
+    (checkpoint_dir / "metrics.json").write_text(
+        json.dumps(metrics_payload, indent=2),
         encoding="utf-8",
     )
 
@@ -687,6 +695,20 @@ def main() -> None:
         test_metrics,
         best_consequence_val,
         best_command_val,
+    )
+    _write_metrics(
+        args.checkpoint_dir,
+        {
+            "model_version": MODEL_VERSION,
+            "data_root": str(args.data_root),
+            "checkpoint_dir": str(args.checkpoint_dir),
+            "split_counts": {"train": len(train_ids), "val": len(val_ids), "test": len(test_ids)},
+            "best_consequence_val": best_consequence_val,
+            "best_command_val": best_command_val,
+            "test_metrics": test_metrics,
+            "prediction_error_summary": _summarize_values(list(prediction_errors.values())),
+            "risk_target_summary": _summarize_values(list(derived_risk_targets.values())),
+        },
     )
 
 

@@ -12,7 +12,7 @@
     "embedding_dim": 128,
     "use_command_embedding": true
   },
-  "sentence_model": "agent_models/sentence_transformer",
+  "sentence_model": "C:\\Users\\Admin\\Desktop\\workspace\\code\\scoring-agent\\agent_models\\current\\sentence_transformer",
   "training_stages": [
     "consequence_pattern_prediction",
     "prediction_error_percentile_target_derivation",

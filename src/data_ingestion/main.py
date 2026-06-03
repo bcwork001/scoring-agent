@@ -7,13 +7,13 @@ from dotenv import load_dotenv
 
 from data_ingestion.download_manifest import DownloadManifest
 from data_ingestion.sftp_client import SftpClient, SftpConfig
-from data_ingestion.sftp_downloader import SftpDownloader
+from data_ingestion.sftp_downloader import DownloadSummary, SftpDownloader
 
 
 logger = logging.getLogger(__name__)
 
 
-def main():
+def run_ingestion() -> DownloadSummary:
     """Run SFTP ingestion using configuration from environment variables."""
     started_at = perf_counter()
     load_dotenv()
@@ -69,12 +69,18 @@ def main():
             summary,
         )
 
-        if summary.failed_count > 0:
-            logger.error(
-                "SFTP ingestion job completed with failed files failed_count=%s",
-                summary.failed_count,
-            )
-            raise SystemExit(1)
+        return summary
+
+
+def main() -> None:
+    """Run SFTP ingestion as a CLI entrypoint."""
+    summary = run_ingestion()
+    if summary.failed_count > 0:
+        logger.error(
+            "SFTP ingestion job completed with failed files failed_count=%s",
+            summary.failed_count,
+        )
+        raise SystemExit(1)
 
 
 def _required_env(name: str) -> str:

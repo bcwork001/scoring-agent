@@ -8,11 +8,12 @@
     "consequence_pattern_config.json",
     "risk_calibration.json",
     "artifact_manifest.json",
+    "metrics.json",
     "README.md"
   ],
   "split_counts": {
-    "train": 37878,
-    "val": 11487,
-    "test": 10930
+    "train": 30151,
+    "val": 9636,
+    "test": 8824
   }
 }

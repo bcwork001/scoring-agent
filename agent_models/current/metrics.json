@@ -1,0 +1,26 @@
+{
+  "model_version": "consequence-pattern-risk-v1",
+  "data_root": "C:\\Users\\Admin\\Desktop\\workspace\\code\\scoring-agent\\data\\processed",
+  "checkpoint_dir": "C:\\Users\\Admin\\Desktop\\workspace\\code\\scoring-agent\\agent_models\\candidates\\20260603T114332Z_3a39bf82",
+  "split_counts": {
+    "train": 30151,
+    "val": 9636,
+    "test": 8824
+  },
+  "best_consequence_val": 0.03382588986612024,
+  "best_command_val": 0.04685214382738197,
+  "test_metrics": {
+    "total_loss": 0.04327574357937545,
+    "command_risk_loss": 0.04327574357937545
+  },
+  "prediction_error_summary": {
+    "min": 0.0027634864673018456,
+    "mean": 0.027381906889164868,
+    "max": 0.4323255121707916
+  },
+  "risk_target_summary": {
+    "min": 0.0,
+    "mean": 0.5414858800700713,
+    "max": 1.0
+  }
+}

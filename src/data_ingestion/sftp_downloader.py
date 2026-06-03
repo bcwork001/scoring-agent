@@ -104,9 +104,13 @@ class SftpDownloader:
         )
         self.manifest.mark_directory_started(remote_dir)
         before = summary.discovered_count
+        failed_before = summary.failed_count
 
         try:
             self._download_files_from_directory(remote_dir.path, summary)
+            failed_delta = summary.failed_count - failed_before
+            if failed_delta:
+                raise RuntimeError(f"{failed_delta} files failed to download")
             self.manifest.mark_directory_completed(
                 remote_dir,
                 file_count=summary.discovered_count - before,

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+
+from dotenv import load_dotenv
 
 try:
     from pydantic import BaseModel, Field
@@ -25,7 +28,7 @@ else:
         pass
 
 
-def create_app(model_dir: Path | str = "agent_models"):
+def create_app(model_dir: Path | str | None = None):
     """Create the scoring API backed by Consequence Pattern risk artifacts."""
     try:
         from fastapi import FastAPI
@@ -33,7 +36,8 @@ def create_app(model_dir: Path | str = "agent_models"):
         raise OptionalInferenceDependencyError("Install fastapi and pydantic to run the scoring API.") from exc
 
     app = FastAPI(title="Scoring Agent", version="1.0.0")
-    scorer = CommandRiskScorer.from_model_dir(model_dir)
+    resolved_model_dir = _resolve_model_dir(model_dir)
+    scorer = CommandRiskScorer.from_model_dir(resolved_model_dir)
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -44,3 +48,10 @@ def create_app(model_dir: Path | str = "agent_models"):
         return scorer.score(request.cmd, request.args).to_dict()
 
     return app
+
+
+def _resolve_model_dir(model_dir: Path | str | None = None) -> Path | str:
+    if model_dir is not None:
+        return model_dir
+    load_dotenv()
+    return os.environ.get("SCORING_AGENT_MODEL_DIR", "agent_models/current")

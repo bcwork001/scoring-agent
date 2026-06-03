@@ -116,7 +116,7 @@ class CommandRiskScorer:
     @classmethod
     def from_model_dir(
         cls,
-        model_dir: Path | str = "agent_models",
+        model_dir: Path | str = "agent_models/current",
         *,
         checkpoint_name: str = "consequence_pattern_best.pt",
         config_name: str = "consequence_pattern_config.json",

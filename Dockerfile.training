@@ -1,0 +1,29 @@
+FROM nvcr.io/nvidia/cuda:13.0.1-devel-ubuntu24.04
+
+WORKDIR /workspace
+
+ENV PYTHONUNBUFFERED=1 \
+    UV_SYSTEM_PYTHON=1 \
+    PATH="/root/.local/bin:${PATH}"
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        python3.12 \
+        python3.12-venv \
+        python3-pip \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN ln -sf /usr/bin/python3.12 /usr/local/bin/python \
+    && ln -sf /usr/bin/python3.12 /usr/local/bin/python3 \
+    && curl -LsSf https://astral.sh/uv/install.sh | sh
+
+COPY pyproject.toml uv.lock README.md .python-version ./
+COPY src ./src
+COPY training ./training
+
+RUN uv pip install --system -e . \
+    && uv pip install --system torch torch-geometric sentence-transformers
+
+CMD ["python", "-m", "training.train_consequence_pattern"]

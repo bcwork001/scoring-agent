@@ -502,28 +502,29 @@ Make sure it contains:
 
 ```json
 {
-  "sentence_model": "agent_models/sentence_transformer"
+  "sentence_model": "agent_models/current/sentence_transformer"
 }
 ```
 
-The complete `agent_models/` directory should look like this:
+The production model lives under `agent_models/current/`:
 
 ```text
 agent_models/
-|-- consequence_pattern_best.pt
-|-- consequence_pattern_config.json
-|-- risk_calibration.json
-|-- artifact_manifest.json
-|-- README.md
-`-- sentence_transformer/
-    |-- modules.json
-    |-- config.json
-    |-- model.safetensors
-    |-- tokenizer.json
-    `-- ...
+`-- current/
+    |-- consequence_pattern_best.pt
+    |-- consequence_pattern_config.json
+    |-- risk_calibration.json
+    |-- artifact_manifest.json
+    |-- README.md
+    `-- sentence_transformer/
+        |-- modules.json
+        |-- config.json
+        |-- model.safetensors
+        |-- tokenizer.json
+        `-- ...
 ```
 
-Start the API from the repository root so the relative path `agent_models/sentence_transformer` resolves correctly.
+Start the API from the repository root so the relative path `agent_models/current/sentence_transformer` resolves correctly.
 
 ## Step 5: Start The FastAPI Service
 
@@ -531,6 +532,18 @@ Start the API:
 
 ```bash
 uv run python -m uvicorn "scoring_agent.api:create_app" --factory --host 127.0.0.1 --port 8000
+```
+
+By default the API loads:
+
+```text
+agent_models/current/
+```
+
+You can override that with:
+
+```env
+SCORING_AGENT_MODEL_DIR=path/to/model_dir
 ```
 
 Open the interactive API docs:
@@ -588,6 +601,102 @@ Example response:
   ],
   "model_version": "consequence-pattern-risk-v1"
 }
+```
+
+## Manual Prefect Pipeline
+
+The first orchestration version is manual: it does not create a schedule. It uses the existing ingestion and feature extraction code, then trains a candidate model and promotes it only after validation.
+
+```text
+SFTP ingestion
+  -> skip if no new files were downloaded
+  -> feature extraction
+  -> train candidate
+  -> validate candidate
+  -> promote to agent_models/current/
+```
+
+Configure `.env`:
+
+```env
+TRAINING_BACKEND=local_cpu
+SCORING_AGENT_MODEL_DIR=agent_models/current
+MODEL_CANDIDATE_ROOT=agent_models/candidates
+MODEL_ARCHIVE_ROOT=agent_models/archive
+TRAIN_ON_NO_NEW_DATA=false
+```
+
+For a quick local smoke test, add small training args:
+
+```env
+TRAINING_EXTRA_ARGS=--consequence-epochs 1 --risk-epochs 1
+```
+
+Run the pipeline once:
+
+```bash
+uv run python -m pipeline.flow
+```
+
+That command runs the flow immediately in the terminal and prints a final JSON summary.
+
+To see the run in the Prefect UI, start the local Prefect server in one terminal:
+
+```powershell
+uv run prefect server start --host 127.0.0.1 --port 4200
+```
+
+Then configure the local Prefect profile once from another terminal:
+
+```powershell
+uv run prefect config set PREFECT_API_URL="http://127.0.0.1:4200/api"
+```
+
+After that, run the pipeline:
+
+```powershell
+uv run python -m pipeline.flow
+```
+
+The pipeline writes step-level logs with Prefect's run logger, so they appear in the flow run's Logs tab. If you call `run_pipeline()` directly from Python, that bypasses the Prefect flow wrapper and will not create a Prefect UI run.
+
+Open:
+
+```text
+http://127.0.0.1:4200
+```
+
+If the pipeline log says something like:
+
+```text
+Starting temporary server on http://127.0.0.1:8630
+```
+
+then the run is using Prefect's temporary server, not your self-hosted server. Start the server on port `4200` first, then set `PREFECT_API_URL` before running the pipeline.
+
+For one-off runs, you can use a shell environment variable instead of changing the Prefect profile:
+
+```powershell
+$env:PREFECT_API_URL="http://127.0.0.1:4200/api"
+uv run python -m pipeline.flow
+```
+
+Important: the FastAPI server on port `8000` is only the scoring API. It does not show pipeline execution status.
+
+Docker note: do not hard-code `PREFECT_API_URL=http://127.0.0.1:4200/api` into `Dockerfile.training`. That image is only for the training backend, and `127.0.0.1` inside a container points to the container itself. If the pipeline orchestrator is later run inside Docker, pass `PREFECT_API_URL` at runtime and point it to the reachable Prefect server host, for example `http://host.docker.internal:4200/api` on Docker Desktop or `http://<prefect-server-host>:4200/api` on DGX/Linux.
+
+Future DGX Spark training uses Docker. After building the image, switch only `.env`:
+
+```env
+TRAINING_BACKEND=dgx_docker
+DGX_TRAINING_IMAGE=scoring-agent-training:dgx
+DGX_DOCKER_GPUS=all
+```
+
+Build the DGX training image:
+
+```bash
+docker build -f Dockerfile.training -t scoring-agent-training:dgx .
 ```
 
 ## API Contract
@@ -814,9 +923,43 @@ Update this if dependencies should become permanent project dependencies instead
 
 ## Troubleshooting
 
-### `/` Returns 404
+### Where To Check Pipeline Status
 
-This is expected. The API exposes:
+Pipeline status is shown in Prefect, not the FastAPI scoring API.
+
+If you run the pipeline without `PREFECT_API_URL`, Prefect may start a temporary server on a random port:
+
+```text
+Starting temporary server on http://127.0.0.1:<random-port>
+```
+
+That is normal, but it is not the persistent self-hosted UI on port `4200`.
+
+Start Prefect:
+
+```powershell
+uv run prefect server start --host 127.0.0.1 --port 4200
+```
+
+Configure the Prefect profile once:
+
+```powershell
+uv run prefect config set PREFECT_API_URL="http://127.0.0.1:4200/api"
+```
+
+Run the pipeline:
+
+```powershell
+uv run python -m pipeline.flow
+```
+
+Then open:
+
+```text
+http://127.0.0.1:4200
+```
+
+The FastAPI scoring API exposes:
 
 ```text
 /health
@@ -825,7 +968,7 @@ This is expected. The API exposes:
 /openapi.json
 ```
 
-Use:
+Use this for API docs:
 
 ```text
 http://127.0.0.1:8000/docs
