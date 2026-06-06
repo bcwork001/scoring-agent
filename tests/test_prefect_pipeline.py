@@ -9,6 +9,7 @@ from pipeline.flow import (
     PipelineConfig,
     build_dgx_training_command,
     build_local_training_command,
+    main,
     promote_candidate_model,
     run_pipeline,
     validate_candidate_model,
@@ -151,3 +152,20 @@ def test_failed_validation_does_not_promote_candidate(monkeypatch, tmp_path):
         )
 
     assert (current_dir / "marker.txt").read_text(encoding="utf-8") == "old"
+
+
+def test_pipeline_cli_prints_short_error_without_traceback(monkeypatch, capsys):
+    def fail_pipeline():
+        raise RuntimeError("SFTP ingestion failed for 3 files")
+
+    monkeypatch.setattr("pipeline.flow.scoring_agent_pipeline", fail_pipeline)
+
+    with pytest.raises(SystemExit) as error:
+        main()
+
+    captured = capsys.readouterr()
+    assert error.value.code == 1
+    assert "Pipeline failed: SFTP ingestion failed for 3 files" in captured.err
+    assert "Check Prefect UI Logs for task details." in captured.err
+    assert "Traceback" not in captured.err
+    assert captured.out == ""

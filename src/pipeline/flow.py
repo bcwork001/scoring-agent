@@ -420,7 +420,14 @@ def _get_pipeline_logger():
 def main() -> None:
     """Run the pipeline once from the command line and print a final summary."""
     load_dotenv()
-    result = scoring_agent_pipeline()
+    try:
+        result = scoring_agent_pipeline()
+    except Exception as error:
+        message = str(error) or error.__class__.__name__
+        print(f"Pipeline failed: {message}", file=sys.stderr)
+        print("Check Prefect UI Logs for task details.", file=sys.stderr)
+        raise SystemExit(1) from None
+
     print(json.dumps(result, indent=2, default=str))
 
 

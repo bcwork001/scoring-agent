@@ -175,7 +175,7 @@ uv sync --dev
 Install the model training and API runtime dependencies:
 
 ```bash
-uv pip install fastapi uvicorn torch torch-geometric sentence-transformers
+uv pip install fastapi uvicorn PyJWT torch torch-geometric sentence-transformers
 ```
 
 Why these are needed:
@@ -183,6 +183,7 @@ Why these are needed:
 ```text
 fastapi             -> HTTP API
 uvicorn             -> local API server
+PyJWT               -> JWT Bearer token verification for /score
 torch               -> neural model runtime and training
 torch-geometric     -> script graph encoder
 sentence-transformers -> command text embeddings
@@ -225,6 +226,13 @@ SFTP_PASSPHRASE=
 SFTP_TIMEOUT_SECONDS=30
 LOG_LEVEL=INFO
 INGESTION_MODE=fast
+```
+
+Scoring API values:
+
+```text
+SCORING_AGENT_MODEL_DIR=agent_models/current
+SCORING_AGENT_JWT_SECRET=replace-with-a-long-random-secret
 ```
 
 `INGESTION_MODE` supports:
@@ -546,6 +554,12 @@ You can override that with:
 SCORING_AGENT_MODEL_DIR=path/to/model_dir
 ```
 
+The scoring endpoint requires an HS256 JWT signed with this secret:
+
+```env
+SCORING_AGENT_JWT_SECRET=replace-with-a-long-random-secret
+```
+
 Open the interactive API docs:
 
 ```text
@@ -574,8 +588,15 @@ Expected:
 
 Score a command:
 
+For a local smoke test, create a short-lived token signed with `SCORING_AGENT_JWT_SECRET`:
+
+```bash
+TOKEN=$(uv run python -c "import datetime, os, jwt; from dotenv import load_dotenv; load_dotenv(); print(jwt.encode({'sub': 'local-smoke', 'exp': datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=5)}, os.environ['SCORING_AGENT_JWT_SECRET'], algorithm='HS256'))")
+```
+
 ```bash
 curl -X POST "http://127.0.0.1:8000/score" \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"cmd":"heliograph"}'
 ```
@@ -583,9 +604,12 @@ curl -X POST "http://127.0.0.1:8000/score" \
 PowerShell:
 
 ```powershell
+$token = uv run python -c "import datetime, os, jwt; from dotenv import load_dotenv; load_dotenv(); print(jwt.encode({'sub': 'local-smoke', 'exp': datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=5)}, os.environ['SCORING_AGENT_JWT_SECRET'], algorithm='HS256'))"
+
 Invoke-RestMethod `
   -Uri "http://127.0.0.1:8000/score" `
   -Method Post `
+  -Headers @{ Authorization = "Bearer $token" } `
   -ContentType "application/json" `
   -Body '{"cmd":"heliograph"}'
 ```
@@ -713,6 +737,12 @@ Response:
 
 ### POST `/score`
 
+Requires:
+
+```text
+Authorization: Bearer <HS256 JWT with exp>
+```
+
 Request:
 
 ```json
@@ -823,7 +853,7 @@ high
 ```bash
 uv python install 3.12
 uv sync --dev
-uv pip install fastapi uvicorn torch torch-geometric sentence-transformers
+uv pip install fastapi uvicorn PyJWT torch torch-geometric sentence-transformers
 cp .env.example .env
 uv run python -m data_ingestion.main
 uv run python -m feature_extraction.main
@@ -849,7 +879,7 @@ cp .env.example .env
 ```bash
 uv python install 3.12
 uv sync --dev
-uv pip install fastapi uvicorn torch torch-geometric sentence-transformers
+uv pip install fastapi uvicorn PyJWT torch torch-geometric sentence-transformers
 uv run python -m uvicorn "scoring_agent.api:create_app" --factory --host 127.0.0.1 --port 8000
 ```
 
@@ -1093,7 +1123,12 @@ uv run python -m compileall -q src training tests
 After starting Uvicorn:
 
 ```bash
+TOKEN=$(uv run python -c "import datetime, os, jwt; from dotenv import load_dotenv; load_dotenv(); print(jwt.encode({'sub': 'local-smoke', 'exp': datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=5)}, os.environ['SCORING_AGENT_JWT_SECRET'], algorithm='HS256'))")
+```
+
+```bash
 curl -X POST "http://127.0.0.1:8000/score" \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"cmd":"heliograph"}'
 ```
