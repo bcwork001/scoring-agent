@@ -12,6 +12,9 @@ dependencies = [
     "python-multipart>=0.0.20,<1",
 ]
 
+[project.scripts]
+scoring-agent-api = "scoring_agent.api:main"
+
 [build-system]
 requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"

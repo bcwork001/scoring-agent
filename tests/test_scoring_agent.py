@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import sys
+import types
 
 import pytest
 
@@ -278,3 +280,36 @@ def test_fastapi_requires_jwt_secret(monkeypatch, tmp_path):
 
     with pytest.raises(RuntimeError, match="SCORING_AGENT_JWT_SECRET"):
         api.create_app("unused")
+
+
+def test_api_main_runs_uvicorn_with_env_host_and_port(monkeypatch):
+    from scoring_agent import api
+
+    captured = {}
+    fake_uvicorn = types.SimpleNamespace(
+        run=lambda app, **kwargs: captured.update({"app": app, **kwargs})
+    )
+    monkeypatch.setitem(sys.modules, "uvicorn", fake_uvicorn)
+    monkeypatch.setenv("SCORING_AGENT_API_HOST", "0.0.0.0")
+    monkeypatch.setenv("SCORING_AGENT_API_PORT", "8001")
+    monkeypatch.setattr(api, "load_dotenv", lambda: False)
+
+    api.main()
+
+    assert captured == {
+        "app": "scoring_agent.api:create_app",
+        "factory": True,
+        "host": "0.0.0.0",
+        "port": 8001,
+    }
+
+
+def test_api_main_rejects_invalid_port(monkeypatch):
+    from scoring_agent import api
+
+    monkeypatch.setenv("SCORING_AGENT_API_HOST", "127.0.0.1")
+    monkeypatch.setenv("SCORING_AGENT_API_PORT", "not-a-port")
+    monkeypatch.setattr(api, "load_dotenv", lambda: False)
+
+    with pytest.raises(RuntimeError, match="SCORING_AGENT_API_PORT"):
+        api.main()

@@ -182,7 +182,7 @@ Why these are needed:
 
 ```text
 fastapi             -> HTTP API
-uvicorn             -> local API server
+uvicorn             -> local API server used by `scoring-agent-api`
 PyJWT               -> JWT access token issuance and verification
 python-multipart    -> OAuth2 form parsing for /token
 torch               -> neural model runtime and training
@@ -548,7 +548,7 @@ Start the API from the repository root so the relative path `agent_models/curren
 Start the API:
 
 ```bash
-uv run python -m uvicorn "scoring_agent.api:create_app" --factory --host 127.0.0.1 --port 8000
+uv run scoring-agent-api
 ```
 
 By default the API loads:
@@ -561,6 +561,13 @@ You can override that with:
 
 ```env
 SCORING_AGENT_MODEL_DIR=path/to/model_dir
+```
+
+Set the host and port with:
+
+```env
+SCORING_AGENT_API_HOST=127.0.0.1
+SCORING_AGENT_API_PORT=8001
 ```
 
 The API issues short-lived bearer tokens from server-side client credentials:
@@ -577,19 +584,19 @@ Keep `SCORING_AGENT_JWT_SECRET` and `SCORING_AGENT_CLIENT_SECRET` only on the se
 Open the interactive API docs:
 
 ```text
-http://127.0.0.1:8000/docs
+http://127.0.0.1:8001/docs
 ```
 
 Health check:
 
 ```bash
-curl http://127.0.0.1:8000/health
+curl http://127.0.0.1:8001/health
 ```
 
 PowerShell:
 
 ```powershell
-Invoke-RestMethod -Uri "http://127.0.0.1:8000/health"
+Invoke-RestMethod -Uri "http://127.0.0.1:8001/health"
 ```
 
 Expected:
@@ -605,7 +612,7 @@ Score a command:
 First request a short-lived access token:
 
 ```bash
-TOKEN=$(curl -s -X POST "http://127.0.0.1:8000/token" \
+TOKEN=$(curl -s -X POST "http://127.0.0.1:8001/token" \
   -H "Content-Type: application/x-www-form-urlencoded" \
   -d "grant_type=client_credentials" \
   -d "client_id=scoring-agent-client" \
@@ -616,7 +623,7 @@ TOKEN=$(curl -s -X POST "http://127.0.0.1:8000/token" \
 Then call `/score` with the token:
 
 ```bash
-curl -X POST "http://127.0.0.1:8000/score" \
+curl -X POST "http://127.0.0.1:8001/score" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"cmd":"heliograph"}'
@@ -626,7 +633,7 @@ PowerShell:
 
 ```powershell
 $tokenResponse = Invoke-RestMethod `
-  -Uri "http://127.0.0.1:8000/token" `
+  -Uri "http://127.0.0.1:8001/token" `
   -Method Post `
   -ContentType "application/x-www-form-urlencoded" `
   -Body @{
@@ -637,7 +644,7 @@ $tokenResponse = Invoke-RestMethod `
 $token = $tokenResponse.access_token
 
 Invoke-RestMethod `
-  -Uri "http://127.0.0.1:8000/score" `
+  -Uri "http://127.0.0.1:8001/score" `
   -Method Post `
   -Headers @{ Authorization = "Bearer $token" } `
   -ContentType "application/json" `
@@ -909,7 +916,7 @@ uv run python -m data_ingestion.main
 uv run python -m feature_extraction.main
 uv run python -m training.train_consequence_pattern --data-root data/processed --checkpoint-dir agent_models
 uv run python -c "from pathlib import Path; from sentence_transformers import SentenceTransformer; target = Path('agent_models/sentence_transformer'); target.mkdir(parents=True, exist_ok=True); SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2').save(str(target))"
-uv run python -m uvicorn "scoring_agent.api:create_app" --factory --host 127.0.0.1 --port 8000
+uv run scoring-agent-api
 ```
 
 On Windows PowerShell, use:
@@ -930,7 +937,7 @@ cp .env.example .env
 uv python install 3.12
 uv sync --dev
 uv pip install fastapi uvicorn PyJWT python-multipart torch torch-geometric sentence-transformers
-uv run python -m uvicorn "scoring_agent.api:create_app" --factory --host 127.0.0.1 --port 8000
+uv run scoring-agent-api
 ```
 
 ### Rebuild Processed Features After New Raw Data Arrives
@@ -1051,7 +1058,7 @@ The FastAPI scoring API exposes:
 Use this for API docs:
 
 ```text
-http://127.0.0.1:8000/docs
+http://127.0.0.1:8001/docs
 ```
 
 ### `/score` Tries To Download From Hugging Face
@@ -1173,7 +1180,7 @@ uv run python -m compileall -q src training tests
 After starting Uvicorn:
 
 ```bash
-TOKEN=$(curl -s -X POST "http://127.0.0.1:8000/token" \
+TOKEN=$(curl -s -X POST "http://127.0.0.1:8001/token" \
   -H "Content-Type: application/x-www-form-urlencoded" \
   -d "grant_type=client_credentials" \
   -d "client_id=scoring-agent-client" \
@@ -1182,7 +1189,7 @@ TOKEN=$(curl -s -X POST "http://127.0.0.1:8000/token" \
 ```
 
 ```bash
-curl -X POST "http://127.0.0.1:8000/score" \
+curl -X POST "http://127.0.0.1:8001/score" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"cmd":"heliograph"}'

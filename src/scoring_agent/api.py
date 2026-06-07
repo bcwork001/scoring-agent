@@ -187,3 +187,34 @@ def _access_token_minutes() -> int:
     if minutes < 1:
         raise RuntimeError("SCORING_AGENT_ACCESS_TOKEN_MINUTES must be a positive integer.")
     return minutes
+
+
+def main() -> None:
+    """Run the scoring API with Uvicorn using environment configuration."""
+    load_dotenv()
+    try:
+        import uvicorn
+    except ModuleNotFoundError as exc:  # pragma: no cover - deployment dependency.
+        raise OptionalInferenceDependencyError("Install uvicorn to run the scoring API.") from exc
+
+    uvicorn.run(
+        "scoring_agent.api:create_app",
+        factory=True,
+        host=_required_env("SCORING_AGENT_API_HOST"),
+        port=_api_port(),
+    )
+
+
+def _api_port() -> int:
+    raw_value = _required_env("SCORING_AGENT_API_PORT")
+    try:
+        port = int(raw_value)
+    except ValueError as exc:
+        raise RuntimeError("SCORING_AGENT_API_PORT must be an integer.") from exc
+    if not 1 <= port <= 65535:
+        raise RuntimeError("SCORING_AGENT_API_PORT must be between 1 and 65535.")
+    return port
+
+
+if __name__ == "__main__":
+    main()
