@@ -175,7 +175,7 @@ uv sync --dev
 Install the model training and API runtime dependencies:
 
 ```bash
-uv pip install fastapi uvicorn PyJWT torch torch-geometric sentence-transformers
+uv pip install fastapi uvicorn PyJWT python-multipart torch torch-geometric sentence-transformers
 ```
 
 Why these are needed:
@@ -183,7 +183,8 @@ Why these are needed:
 ```text
 fastapi             -> HTTP API
 uvicorn             -> local API server
-PyJWT               -> JWT Bearer token verification for /score
+PyJWT               -> JWT access token issuance and verification
+python-multipart    -> OAuth2 form parsing for /token
 torch               -> neural model runtime and training
 torch-geometric     -> script graph encoder
 sentence-transformers -> command text embeddings
@@ -236,7 +237,12 @@ Scoring API values:
 ```text
 SCORING_AGENT_MODEL_DIR=agent_models/current
 SCORING_AGENT_JWT_SECRET=replace-with-a-long-random-secret
+SCORING_AGENT_CLIENT_SECRET=replace-with-client-secret
 ```
+
+`.env.example` already includes non-sensitive token defaults such as `SCORING_AGENT_CLIENT_ID`, issuer, audience, and token lifetime. In most deployments you only need to change the two secrets above.
+
+Keep `SCORING_AGENT_JWT_SECRET` and `SCORING_AGENT_CLIENT_SECRET` only on the server. Callers use `client_id=scoring-agent-client` and their client secret to request short-lived bearer tokens from `/token`.
 
 `INGESTION_MODE` supports:
 
@@ -557,11 +563,16 @@ You can override that with:
 SCORING_AGENT_MODEL_DIR=path/to/model_dir
 ```
 
-The scoring endpoint requires an HS256 JWT signed with this secret:
+The API issues short-lived bearer tokens from server-side client credentials:
 
 ```env
 SCORING_AGENT_JWT_SECRET=replace-with-a-long-random-secret
+SCORING_AGENT_CLIENT_SECRET=replace-with-client-secret
 ```
+
+`.env.example` provides the other token settings as environment variables with usable defaults. In most deployments you only need to change these two secrets.
+
+Keep `SCORING_AGENT_JWT_SECRET` and `SCORING_AGENT_CLIENT_SECRET` only on the server. Callers request an access token from `/token` with `client_id=scoring-agent-client`, then pass that token to `/score`.
 
 Open the interactive API docs:
 
@@ -591,11 +602,18 @@ Expected:
 
 Score a command:
 
-For a local smoke test, create a short-lived token signed with `SCORING_AGENT_JWT_SECRET`:
+First request a short-lived access token:
 
 ```bash
-TOKEN=$(uv run python -c "import datetime, os, jwt; from dotenv import load_dotenv; load_dotenv(); print(jwt.encode({'sub': 'local-smoke', 'exp': datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=5)}, os.environ['SCORING_AGENT_JWT_SECRET'], algorithm='HS256'))")
+TOKEN=$(curl -s -X POST "http://127.0.0.1:8000/token" \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  -d "grant_type=client_credentials" \
+  -d "client_id=scoring-agent-client" \
+  -d "client_secret=<client-secret>" \
+  | uv run python -c "import json, sys; print(json.load(sys.stdin)['access_token'])")
 ```
+
+Then call `/score` with the token:
 
 ```bash
 curl -X POST "http://127.0.0.1:8000/score" \
@@ -607,7 +625,16 @@ curl -X POST "http://127.0.0.1:8000/score" \
 PowerShell:
 
 ```powershell
-$token = uv run python -c "import datetime, os, jwt; from dotenv import load_dotenv; load_dotenv(); print(jwt.encode({'sub': 'local-smoke', 'exp': datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=5)}, os.environ['SCORING_AGENT_JWT_SECRET'], algorithm='HS256'))"
+$tokenResponse = Invoke-RestMethod `
+  -Uri "http://127.0.0.1:8000/token" `
+  -Method Post `
+  -ContentType "application/x-www-form-urlencoded" `
+  -Body @{
+    grant_type = "client_credentials"
+    client_id = "scoring-agent-client"
+    client_secret = "<client-secret>"
+  }
+$token = $tokenResponse.access_token
 
 Invoke-RestMethod `
   -Uri "http://127.0.0.1:8000/score" `
@@ -738,12 +765,32 @@ Response:
 }
 ```
 
+### POST `/token`
+
+Request:
+
+```text
+grant_type=client_credentials
+client_id=scoring-agent-client
+client_secret=<client-secret>
+```
+
+Response:
+
+```json
+{
+  "access_token": "eyJ...",
+  "token_type": "bearer",
+  "expires_in": 1800
+}
+```
+
 ### POST `/score`
 
 Requires:
 
 ```text
-Authorization: Bearer <HS256 JWT with exp>
+Authorization: Bearer <access_token from /token>
 ```
 
 Request:
@@ -856,7 +903,7 @@ high
 ```bash
 uv python install 3.12
 uv sync --dev
-uv pip install fastapi uvicorn PyJWT torch torch-geometric sentence-transformers
+uv pip install fastapi uvicorn PyJWT python-multipart torch torch-geometric sentence-transformers
 cp .env.example .env
 uv run python -m data_ingestion.main
 uv run python -m feature_extraction.main
@@ -882,7 +929,7 @@ cp .env.example .env
 ```bash
 uv python install 3.12
 uv sync --dev
-uv pip install fastapi uvicorn PyJWT torch torch-geometric sentence-transformers
+uv pip install fastapi uvicorn PyJWT python-multipart torch torch-geometric sentence-transformers
 uv run python -m uvicorn "scoring_agent.api:create_app" --factory --host 127.0.0.1 --port 8000
 ```
 
@@ -1126,7 +1173,12 @@ uv run python -m compileall -q src training tests
 After starting Uvicorn:
 
 ```bash
-TOKEN=$(uv run python -c "import datetime, os, jwt; from dotenv import load_dotenv; load_dotenv(); print(jwt.encode({'sub': 'local-smoke', 'exp': datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=5)}, os.environ['SCORING_AGENT_JWT_SECRET'], algorithm='HS256'))")
+TOKEN=$(curl -s -X POST "http://127.0.0.1:8000/token" \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  -d "grant_type=client_credentials" \
+  -d "client_id=scoring-agent-client" \
+  -d "client_secret=<client-secret>" \
+  | uv run python -c "import json, sys; print(json.load(sys.stdin)['access_token'])")
 ```
 
 ```bash

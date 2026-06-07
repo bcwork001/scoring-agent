@@ -10,12 +10,52 @@ from scoring_agent.model import CommandRiskResult, CommandRiskScorer, MissingMod
 
 
 _TEST_JWT_SECRET = "test-scoring-api-secret-with-at-least-32-bytes"
+_TEST_CLIENT_ID = "scoring-agent-client"
+_TEST_CLIENT_SECRET = "test-client-secret"
+_TEST_ISSUER = "scoring-agent"
+_TEST_AUDIENCE = "scoring-agent-api"
 
 
-def _make_jwt(jwt_module, secret: str = _TEST_JWT_SECRET, *, expires_in_seconds: int = 300, include_exp: bool = True):
-    payload = {"sub": "test-client"}
+def _set_auth_env(monkeypatch):
+    monkeypatch.setenv("SCORING_AGENT_JWT_SECRET", _TEST_JWT_SECRET)
+    monkeypatch.setenv("SCORING_AGENT_CLIENT_ID", _TEST_CLIENT_ID)
+    monkeypatch.setenv("SCORING_AGENT_CLIENT_SECRET", _TEST_CLIENT_SECRET)
+    monkeypatch.setenv("SCORING_AGENT_TOKEN_ISSUER", _TEST_ISSUER)
+    monkeypatch.setenv("SCORING_AGENT_TOKEN_AUDIENCE", _TEST_AUDIENCE)
+    monkeypatch.setenv("SCORING_AGENT_ACCESS_TOKEN_MINUTES", "30")
+
+
+def _token_form(
+    *,
+    grant_type: str = "client_credentials",
+    client_id: str = _TEST_CLIENT_ID,
+    client_secret: str = _TEST_CLIENT_SECRET,
+) -> dict[str, str]:
+    return {
+        "grant_type": grant_type,
+        "client_id": client_id,
+        "client_secret": client_secret,
+    }
+
+
+def _make_jwt(
+    jwt_module,
+    secret: str = _TEST_JWT_SECRET,
+    *,
+    expires_in_seconds: int = 300,
+    include_exp: bool = True,
+    issuer: str = _TEST_ISSUER,
+    audience: str = _TEST_AUDIENCE,
+):
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": _TEST_CLIENT_ID,
+        "iss": issuer,
+        "aud": audience,
+        "iat": now,
+    }
     if include_exp:
-        payload["exp"] = datetime.now(timezone.utc) + timedelta(seconds=expires_in_seconds)
+        payload["exp"] = now + timedelta(seconds=expires_in_seconds)
     return jwt_module.encode(payload, secret, algorithm="HS256")
 
 
@@ -71,7 +111,7 @@ def test_missing_model_artifact_error_is_clear(tmp_path):
 
 def test_fastapi_score_contract_with_mocked_scorer(monkeypatch):
     pytest.importorskip("fastapi")
-    jwt = pytest.importorskip("jwt")
+    pytest.importorskip("jwt")
     from fastapi.testclient import TestClient
     from scoring_agent import api
 
@@ -85,16 +125,19 @@ def test_fastapi_score_contract_with_mocked_scorer(monkeypatch):
                 reasons=[],
             )
 
-    monkeypatch.setenv("SCORING_AGENT_JWT_SECRET", _TEST_JWT_SECRET)
+    _set_auth_env(monkeypatch)
     monkeypatch.setattr(api.CommandRiskScorer, "from_model_dir", classmethod(lambda cls, model_dir: FakeScorer()))
     app = api.create_app("unused")
     client = TestClient(app)
 
     assert client.get("/health").json() == {"status": "ok"}
     assert client.get("/openapi.json").status_code == 200
+    token_response = client.post("/token", data=_token_form())
+    assert token_response.status_code == 200
+    access_token = token_response.json()["access_token"]
     response = client.post(
         "/score",
-        headers=_auth_headers(_make_jwt(jwt)),
+        headers=_auth_headers(access_token),
         json={"cmd": "status", "args": ["--json"]},
     )
 
@@ -105,7 +148,67 @@ def test_fastapi_score_contract_with_mocked_scorer(monkeypatch):
         "reasons": [],
         "model_version": "consequence-pattern-risk-v1",
     }
-    assert client.post("/score", headers=_auth_headers(_make_jwt(jwt)), json={"args": []}).status_code == 422
+    assert client.post("/score", headers=_auth_headers(access_token), json={"args": []}).status_code == 422
+
+
+def test_fastapi_token_endpoint_issues_valid_access_token(monkeypatch):
+    pytest.importorskip("fastapi")
+    jwt = pytest.importorskip("jwt")
+    from fastapi.testclient import TestClient
+    from scoring_agent import api
+
+    class FakeScorer:
+        def score(self, cmd, args=None):
+            return CommandRiskResult(risk_score=12.0, risk_level="low", reasons=[])
+
+    _set_auth_env(monkeypatch)
+    monkeypatch.setattr(api.CommandRiskScorer, "from_model_dir", classmethod(lambda cls, model_dir: FakeScorer()))
+    app = api.create_app("unused")
+    client = TestClient(app)
+
+    response = client.post("/token", data=_token_form())
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["token_type"] == "bearer"
+    assert payload["expires_in"] == 1800
+    decoded = jwt.decode(
+        payload["access_token"],
+        _TEST_JWT_SECRET,
+        algorithms=["HS256"],
+        issuer=_TEST_ISSUER,
+        audience=_TEST_AUDIENCE,
+    )
+    assert decoded["sub"] == _TEST_CLIENT_ID
+
+
+def test_fastapi_token_endpoint_rejects_invalid_client_credentials(monkeypatch):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("jwt")
+    from fastapi.testclient import TestClient
+    from scoring_agent import api
+
+    class FakeScorer:
+        def score(self, cmd, args=None):
+            return CommandRiskResult(risk_score=12.0, risk_level="low", reasons=[])
+
+    _set_auth_env(monkeypatch)
+    monkeypatch.setattr(api.CommandRiskScorer, "from_model_dir", classmethod(lambda cls, model_dir: FakeScorer()))
+    app = api.create_app("unused")
+    client = TestClient(app)
+
+    cases = [
+        (_token_form(client_id="wrong-client"), 401, "Invalid client credentials."),
+        (_token_form(client_secret="wrong-secret"), 401, "Invalid client credentials."),
+        (_token_form(grant_type="password"), 400, "Unsupported grant_type."),
+        ({"client_id": _TEST_CLIENT_ID, "client_secret": _TEST_CLIENT_SECRET}, 400, "Unsupported grant_type."),
+    ]
+
+    for form_data, status_code, detail in cases:
+        response = client.post("/token", data=form_data)
+
+        assert response.status_code == status_code
+        assert response.json()["detail"] == detail
 
 
 def test_fastapi_score_rejects_invalid_jwt(monkeypatch):
@@ -118,7 +221,7 @@ def test_fastapi_score_rejects_invalid_jwt(monkeypatch):
         def score(self, cmd, args=None):
             return CommandRiskResult(risk_score=12.0, risk_level="low", reasons=[])
 
-    monkeypatch.setenv("SCORING_AGENT_JWT_SECRET", _TEST_JWT_SECRET)
+    _set_auth_env(monkeypatch)
     monkeypatch.setattr(api.CommandRiskScorer, "from_model_dir", classmethod(lambda cls, model_dir: FakeScorer()))
     app = api.create_app("unused")
     client = TestClient(app)
@@ -130,6 +233,8 @@ def test_fastapi_score_rejects_invalid_jwt(monkeypatch):
         (_auth_headers(_make_jwt(jwt, secret="wrong-secret-with-at-least-32-bytes")), "Invalid bearer token."),
         (_auth_headers(_make_jwt(jwt, expires_in_seconds=-60)), "JWT has expired."),
         (_auth_headers(_make_jwt(jwt, include_exp=False)), "JWT is missing the required exp claim."),
+        (_auth_headers(_make_jwt(jwt, issuer="wrong-issuer")), "Invalid bearer token."),
+        (_auth_headers(_make_jwt(jwt, audience="wrong-audience")), "Invalid bearer token."),
     ]
 
     for headers, detail in cases:
@@ -154,7 +259,7 @@ def test_fastapi_uses_model_dir_from_env_when_not_explicit(monkeypatch, tmp_path
         return FakeScorer()
 
     monkeypatch.setenv("SCORING_AGENT_MODEL_DIR", str(tmp_path / "current"))
-    monkeypatch.setenv("SCORING_AGENT_JWT_SECRET", _TEST_JWT_SECRET)
+    _set_auth_env(monkeypatch)
     monkeypatch.setattr(api.CommandRiskScorer, "from_model_dir", classmethod(fake_from_model_dir))
 
     api.create_app()
