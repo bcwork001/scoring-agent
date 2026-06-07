@@ -1,4 +1,6 @@
 import json
+import logging
+import re
 import sys
 from pathlib import Path
 
@@ -7,6 +9,8 @@ import pytest
 from data_ingestion.sftp_downloader import DownloadSummary
 from pipeline.flow import (
     PipelineConfig,
+    _configure_logging,
+    _run_logged_subprocess,
     build_dgx_training_command,
     build_local_training_command,
     main,
@@ -169,3 +173,65 @@ def test_pipeline_cli_prints_short_error_without_traceback(monkeypatch, capsys):
     assert "Check Prefect UI Logs for task details." in captured.err
     assert "Traceback" not in captured.err
     assert captured.out == ""
+
+
+def test_pipeline_logging_writes_to_configured_file(monkeypatch, tmp_path):
+    log_dir = tmp_path / "logs"
+    monkeypatch.setenv("PIPELINE_LOG_DIR", str(log_dir))
+    monkeypatch.setenv("LOG_LEVEL", "INFO")
+
+    try:
+        _configure_logging()
+        logging.getLogger("pipeline.flow").info("file-log-smoke")
+        _flush_logging_handlers()
+
+        log_file = _single_timestamp_log_file(log_dir)
+        assert "file-log-smoke" in log_file.read_text(encoding="utf-8")
+    finally:
+        _remove_pipeline_file_handlers()
+
+
+def test_logged_subprocess_output_is_written_to_log_file(monkeypatch, tmp_path):
+    log_dir = tmp_path / "logs"
+    monkeypatch.setenv("PIPELINE_LOG_DIR", str(log_dir))
+    monkeypatch.setenv("LOG_LEVEL", "INFO")
+
+    try:
+        _configure_logging()
+        _run_logged_subprocess(
+            [
+                sys.executable,
+                "-c",
+                "import sys; print('subprocess stdout'); print('subprocess stderr', file=sys.stderr)",
+            ],
+            cwd=tmp_path,
+            run_logger=logging.getLogger("pipeline.flow"),
+        )
+        _flush_logging_handlers()
+
+        log_file = _single_timestamp_log_file(log_dir)
+        log_text = log_file.read_text(encoding="utf-8")
+        assert "subprocess stdout" in log_text
+        assert "subprocess stderr" in log_text
+    finally:
+        _remove_pipeline_file_handlers()
+
+
+def _flush_logging_handlers() -> None:
+    for handler in logging.getLogger().handlers:
+        handler.flush()
+
+
+def _single_timestamp_log_file(log_dir: Path) -> Path:
+    log_files = list(log_dir.glob("*.log"))
+    assert len(log_files) == 1
+    assert re.fullmatch(r"\d{8}T\d{12}Z", log_files[0].stem)
+    return log_files[0]
+
+
+def _remove_pipeline_file_handlers() -> None:
+    root_logger = logging.getLogger()
+    for handler in list(root_logger.handlers):
+        if isinstance(handler, logging.FileHandler) and getattr(handler, "_scoring_agent_pipeline_log", False):
+            root_logger.removeHandler(handler)
+            handler.close()

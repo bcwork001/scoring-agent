@@ -225,8 +225,11 @@ SFTP_PORT=22
 SFTP_PASSPHRASE=
 SFTP_TIMEOUT_SECONDS=30
 LOG_LEVEL=INFO
+PIPELINE_LOG_DIR=logs
 INGESTION_MODE=fast
 ```
+
+Each pipeline run writes to a new timestamp-named log file under `PIPELINE_LOG_DIR`, for example `logs/20260607T042233123456Z.log`.
 
 Scoring API values:
 

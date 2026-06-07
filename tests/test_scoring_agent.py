@@ -169,6 +169,7 @@ def test_fastapi_requires_jwt_secret(monkeypatch, tmp_path):
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("SCORING_AGENT_JWT_SECRET", raising=False)
+    monkeypatch.setattr(api, "load_dotenv", lambda: False)
 
     with pytest.raises(RuntimeError, match="SCORING_AGENT_JWT_SECRET"):
         api.create_app("unused")

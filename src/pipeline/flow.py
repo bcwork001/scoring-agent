@@ -102,7 +102,7 @@ def train_candidate_model(run_id: str) -> str:
         raise RuntimeError(f"Unsupported TRAINING_BACKEND: {config.training_backend}")
 
     run_logger.info("Starting training backend=%s candidate_dir=%s", config.training_backend, candidate_dir)
-    subprocess.run(command, cwd=config.project_root, check=True)
+    _run_logged_subprocess(command, cwd=config.project_root, run_logger=run_logger)
     _rewrite_sentence_model_path(candidate_dir)
     run_logger.info("Training command finished candidate_dir=%s", candidate_dir)
     return str(candidate_dir)
@@ -404,17 +404,112 @@ def _unique_path(path: Path) -> Path:
 
 
 def _configure_logging() -> None:
-    logging.basicConfig(
-        level=os.environ.get("LOG_LEVEL", "INFO"),
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
-    )
+    level_name = os.environ.get("LOG_LEVEL", "INFO").upper()
+    level = getattr(logging, level_name, logging.INFO)
+    formatter = logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s")
+    root_logger = logging.getLogger()
+    root_logger.setLevel(level)
+
+    if not root_logger.handlers:
+        stream_handler = logging.StreamHandler()
+        stream_handler.setFormatter(formatter)
+        stream_handler.setLevel(level)
+        root_logger.addHandler(stream_handler)
+
+    for handler in root_logger.handlers:
+        handler.setLevel(level)
+        if handler.formatter is None:
+            handler.setFormatter(formatter)
+
+    log_dir = os.environ.get("PIPELINE_LOG_DIR", "").strip()
+    if not log_dir:
+        return
+
+    log_path = _new_pipeline_log_path(log_dir)
+    resolved_log_path = str(log_path.resolve())
+    for handler in list(root_logger.handlers):
+        if getattr(handler, "_scoring_agent_pipeline_log", False):
+            root_logger.removeHandler(handler)
+            handler.close()
+
+    file_handler = logging.FileHandler(log_path, encoding="utf-8")
+    file_handler._scoring_agent_pipeline_log = True
+    file_handler.setFormatter(formatter)
+    file_handler.setLevel(level)
+    root_logger.addHandler(file_handler)
+    logger.info("Pipeline logs will be written to %s", resolved_log_path)
 
 
 def _get_pipeline_logger():
     try:
-        return get_run_logger()
+        run_logger = get_run_logger()
     except Exception:
         return logger
+    if os.environ.get("PIPELINE_LOG_DIR", "").strip():
+        return _TeeLogger(run_logger, logger)
+    return run_logger
+
+
+class _TeeLogger:
+    """Mirror Prefect run logs into the regular Python logger for file output."""
+
+    def __init__(self, primary, secondary) -> None:
+        self.primary = primary
+        self.secondary = secondary
+
+    def debug(self, message, *args, **kwargs) -> None:
+        self._log("debug", message, *args, **kwargs)
+
+    def info(self, message, *args, **kwargs) -> None:
+        self._log("info", message, *args, **kwargs)
+
+    def warning(self, message, *args, **kwargs) -> None:
+        self._log("warning", message, *args, **kwargs)
+
+    def error(self, message, *args, **kwargs) -> None:
+        self._log("error", message, *args, **kwargs)
+
+    def exception(self, message, *args, **kwargs) -> None:
+        self._log("exception", message, *args, **kwargs)
+
+    def _log(self, method_name: str, message, *args, **kwargs) -> None:
+        getattr(self.primary, method_name)(message, *args, **kwargs)
+        getattr(self.secondary, method_name)(message, *args, **kwargs)
+
+
+def _run_logged_subprocess(command: list[str], *, cwd: Path, run_logger) -> None:
+    run_logger.info("Executing training command: %s", shlex.join(command))
+    process = subprocess.Popen(
+        command,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        bufsize=1,
+    )
+    if process.stdout is not None:
+        for line in process.stdout:
+            message = line.rstrip()
+            if message:
+                run_logger.info("training | %s", message)
+
+    return_code = process.wait()
+    if return_code != 0:
+        raise subprocess.CalledProcessError(return_code, command)
+
+
+def _new_pipeline_log_path(log_dir: str) -> Path:
+    path = Path(log_dir)
+    if not path.is_absolute():
+        path = PROJECT_ROOT / path
+    path.mkdir(parents=True, exist_ok=True)
+    return path / f"{_log_timestamp()}.log"
+
+
+def _log_timestamp() -> str:
+    return datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
 
 
 def main() -> None:
